@@ -6,15 +6,56 @@ tensors are confirmed present.
 """
 
 import argparse
+import json
+from glob import escape
 from pathlib import Path
 from typing import Optional
 
 from .speculative.drafters.mtp_split import (
     MTP_SPLITTERS,
+    MTPSplitter,
     detect_mtp_splitter,
     get_mtp_splitter,
 )
 from .utils import get_model_path
+
+
+def _get_split_source(
+    source: str,
+    splitter: Optional[MTPSplitter],
+    *,
+    revision: Optional[str],
+    force_download: bool,
+) -> Path:
+    source_path = Path(source)
+    if source_path.exists():
+        return source_path
+
+    source_path = get_model_path(
+        source,
+        revision=revision,
+        force_download=force_download,
+        allow_patterns=["config.json", "model.safetensors.index.json"],
+    )
+    config_path = source_path / "config.json"
+    if not config_path.is_file():
+        return source_path
+    source_config = json.loads(config_path.read_text())
+    splitter = splitter or get_mtp_splitter(source_config=source_config)
+    if splitter is None:
+        return source_path
+
+    shards = splitter.indexed_selection(
+        source_path, splitter.read_text_config(source_config)
+    )
+    weights = [escape(filename) for filename in shards] or ["*.safetensors"]
+    return get_model_path(
+        source,
+        # A branch or tag can move between discovery and download.
+        revision=source_path.name,
+        force_download=force_download,
+        allow_patterns=[*weights, *splitter.tokenizer_files],
+    )
 
 
 def split_mtp(
@@ -29,6 +70,7 @@ def split_mtp(
     q_group_size: Optional[int] = None,
     q_mode: Optional[str] = None,
 ) -> Path:
+    splitter = None
     if model_type is not None:
         splitter = get_mtp_splitter(model_type)
         if splitter is None:
@@ -36,10 +78,10 @@ def split_mtp(
                 f"No MTP splitter registered for model_type={model_type!r}. "
                 f"Known: {sorted(MTP_SPLITTERS)}"
             )
-    else:
-        source_path = get_model_path(
-            source, revision=revision, force_download=force_download
-        )
+    source_path = _get_split_source(
+        source, splitter, revision=revision, force_download=force_download
+    )
+    if splitter is None:
         splitter = detect_mtp_splitter(source_path)
         if splitter is None:
             raise ValueError(
@@ -49,11 +91,9 @@ def split_mtp(
             )
 
     return splitter.split(
-        source,
+        str(source_path),
         output,
-        revision=revision,
         block_size=block_size,
-        force_download=force_download,
         q_bits=q_bits,
         q_group_size=q_group_size,
         q_mode=q_mode,

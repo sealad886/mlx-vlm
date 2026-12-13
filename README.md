@@ -409,6 +409,8 @@ mlx_vlm.generate --model JetBrains/Mellum2.1-12B-A2.5B-Thinking-MTP \
 
 This also applies to DeepSeek V4.1's bundled DSpark stages. Use
 `mlx_vlm.convert --mtp` to extract a native head alongside a converted target.
+To use Qwen's December 7, 2026 MTP weights with an existing Qwen4-35B-A3B target,
+see [Refresh the Qwen4-35B-A3B drafter](mlx_vlm/speculative/drafters/qwen4_exp_mtp/README.md#refresh-the-qwen4-35b-a3b-drafter).
 
 #### Gemma 4 MTP
 

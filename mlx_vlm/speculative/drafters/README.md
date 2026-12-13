@@ -24,6 +24,10 @@ python -m mlx_vlm.split_mtp --model <hf-repo-or-local> --output <dir>
 # --q-bits N --q-group-size G   affine-quantize the drafter
 ```
 
+For an indexed Hub source, the splitter reads the checkpoint metadata first and
+fetches the shards that contain drafter tensors at the same revision. Sources
+without indexed drafter tensors fall back to scanning the checkpoint shards.
+
 Or fold it into conversion, so one command writes the base **and** the drafter:
 
 ```bash
@@ -43,7 +47,7 @@ source (which still carries `mtp.*`).
 |---|---|---|
 | `qwen3_5`, `qwen3_5_moe` | `qwen3_5_mtp` | Yes |
 | `qwen3_next` | `qwen3_5_mtp` (reuses the runtime) | Yes |
-| `qwen4_exp`, `qwen4_exp_text` | `qwen4_exp_mtp` | Yes |
+| `qwen4_moe`, `qwen4_moe_text`, `qwen4_exp`, `qwen4_exp_text` | `qwen4_exp_mtp` | Yes; see [Qwen4-35B-A3B head refresh](qwen4_exp_mtp/README.md#refresh-the-qwen4-35b-a3b-drafter) |
 | `deepseek_v4` | `deepseek_v4_mtp` or `deepseek_v4_dspark` | Yes |
 | `hy_v4` | `hy_v4_mtp` | Yes |
 | `glm5_next`, `glm5_next_text` | `glm5_next_mtp` | Yes |

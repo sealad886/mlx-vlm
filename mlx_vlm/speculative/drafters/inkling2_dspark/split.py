@@ -13,6 +13,10 @@ class Inkling2DSparkSplitter(MTPSplitter):
             raise ValueError("Inkling 2 checkpoint has no mtp_config")
         return text
 
+    def indexed_selection(self, source_path, text_config):
+        # The native sidecar is outside the target weight index.
+        return {}
+
     def iter_selected(self, source_path, text_config):
         # The native sidecar has unprefixed names, including layers.* and norm.*.
         # Never scan the target shards for these names or inherit their quantization.

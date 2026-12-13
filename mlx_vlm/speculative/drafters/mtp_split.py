@@ -172,20 +172,25 @@ class MTPSplitter:
     def extra_config(self, text_config: dict) -> dict:
         return {}
 
-    # --- shared orchestration (do not override) ---
+    def indexed_selection(
+        self, source_path: Path, text_config: dict
+    ) -> Dict[str, List[str]]:
+        """Group selected index keys by shard without opening the shards."""
+        by_file: Dict[str, List[str]] = {}
+        for key, filename in _weight_map(source_path).items():
+            if self.select_keys(key, text_config):
+                by_file.setdefault(filename, []).append(key)
+        return by_file
+
+    # --- shared orchestration ---
     def iter_selected(
         self, source_path: Path, text_config: dict
     ) -> Iterable[Tuple[Path, List[str]]]:
-        weight_map = _weight_map(source_path)
-        if weight_map:
-            by_file: Dict[str, List[str]] = {}
-            for key, filename in weight_map.items():
-                if self.select_keys(key, text_config):
-                    by_file.setdefault(filename, []).append(key)
-            if by_file:
-                for filename, keys in by_file.items():
-                    yield source_path / filename, keys
-                return
+        by_file = self.indexed_selection(source_path, text_config)
+        if by_file:
+            for filename, keys in by_file.items():
+                yield source_path / filename, keys
+            return
 
         for file in _safetensor_files(source_path):
             with safe_open(file, framework="mlx") as f:

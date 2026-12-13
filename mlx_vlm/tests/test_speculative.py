@@ -2,9 +2,11 @@
 
 import importlib
 import json
+import shutil
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
+from fnmatch import fnmatch
 from itertools import product
 from math import prod
 from pathlib import Path
@@ -3492,6 +3494,68 @@ def test_qwen4_moe_mtp_config_roundtrip(tmp_path, model_type, gate):
     config_path.write_text(json.dumps(saved))
     draft, _ = load_drafter(str(output))
     assert draft.args.to_dict() == expected.to_dict()
+
+
+@parametrize("index_layout", ["indexed", "no-index", "unindexed-head"])
+def test_split_remote_qwen4_moe_mtp(tmp_path, monkeypatch, index_layout):
+    repo = "Qwen/Qwen4-35B-A3B"
+    revision = "release-tag"
+    commit = "a" * 40
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    snapshot = tmp_path / "hub" / "snapshots" / commit
+    snapshot.mkdir(parents=True)
+    config = model_case("qwen4_moe")["config"]
+    (remote / "config.json").write_text(json.dumps(config))
+    (remote / "tokenizer.json").write_text("{}")
+    base_shard = "model-00001-of-00002.safetensors"
+    draft_shard = (
+        "model-00002-of-00002.safetensors"
+        if index_layout == "indexed"
+        else "mtp.safetensors"
+    )
+    draft_key = "mtp.fc_embedding.weight"
+    weight = mx.arange(16, dtype=mx.float32).reshape(4, 4)
+    mx.save_safetensors(str(remote / base_shard), {"model.foo": mx.ones((1,))})
+    mx.save_safetensors(str(remote / draft_shard), {draft_key: weight})
+
+    index = "model.safetensors.index.json"
+    weight_map = {"model.foo": base_shard}
+    if index_layout == "indexed":
+        weight_map[draft_key] = draft_shard
+    if index_layout != "no-index":
+        (remote / index).write_text(json.dumps({"weight_map": weight_map}))
+
+    calls = []
+
+    def snapshot_download(*, repo_id, revision, allow_patterns, force_download, **_):
+        assert repo_id == repo
+        calls.append((revision, set(allow_patterns), force_download))
+        for file in remote.iterdir():
+            if any(fnmatch(file.name, pattern) for pattern in allow_patterns):
+                shutil.copyfile(file, snapshot / file.name)
+        return str(snapshot)
+
+    monkeypatch.setattr("mlx_vlm.utils.snapshot_download", snapshot_download)
+    output = split_mtp(
+        repo, str(tmp_path / "draft"), revision=revision, force_download=True
+    )
+
+    expected_shards = draft_shard if index_layout == "indexed" else "*.safetensors"
+    assert calls == [
+        (revision, {"config.json", index}, True),
+        (
+            commit,
+            {expected_shards, "tokenizer.json", "tokenizer_config.json", "vocab.json"},
+            True,
+        ),
+    ]
+    assert (snapshot / base_shard).exists() == (index_layout != "indexed")
+    assert (output / "tokenizer.json").read_text() == "{}"
+    assert json.loads((output / "config.json").read_text())["model_type"] == (
+        "qwen4_exp_mtp"
+    )
+    equal(mx.load(str(output / "model.safetensors")), {"fc_embedding.weight": weight})
 
 
 @parametrize("prefix", ["mtp.", "language_model.mtp.", "model.mtp."])
